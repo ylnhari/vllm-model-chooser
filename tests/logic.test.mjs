@@ -468,7 +468,7 @@ test('data: every model has required, well-typed fields', () => {
   }
 });
 
-// Benchmarks were REMOVED, not merely hidden: only 2 of 108 models expose structured
+// Benchmarks were REMOVED, not merely hidden: only 2 of 135 models expose structured
 // eval metrics on HuggingFace, so the old hand-curated MMLU/HumanEval numbers had no
 // verifiable source. Unsourced scores rendered as confident bars (and sortable!) are
 // worse than none — this guards against them creeping back in.
@@ -506,5 +506,72 @@ test('data: every GPU has a tri-state quant-compat map with valid levels', () =>
       assert.ok(level === 'native' || level === 'sw', `${g}.${fmt} level must be native|sw, got ${level}`);
     }
     assert.equal(map.BF16, 'native', `${g} must support BF16 natively`);
+  }
+});
+
+test('B300-288GB is in GPU_CONFIG and GPU_QUANT_COMPAT with NVFP4/MXFP8 native (INT8 sw)', () => {
+  const b300 = GPU_CONFIG['B300-288GB'];
+  assert.ok(b300, 'B300-288GB must exist in GPU_CONFIG');
+  assert.equal(b300.vram, 288);
+  assert.equal(b300.architecture, 'Blackwell Ultra');
+  assert.equal(b300.sm, 'sm_103');
+  assert.equal(b300.memory, 'HBM3e');
+
+  const compat = GPU_QUANT_COMPAT['B300-288GB'];
+  assert.ok(compat, 'B300-288GB must exist in GPU_QUANT_COMPAT');
+  assert.equal(compat.NVFP4, 'native');
+  assert.equal(compat.MXFP8, 'native');
+  assert.equal(compat.INT8, 'sw');
+});
+
+test('modelFitsGPU: 240 GB weight-only model with KV off fits on 1x B300 at util 0.92, not 1x B200', () => {
+  app.setMemUtil(0.92);
+  app.setKVContext(0);
+  const model240 = { prec: 'FP8', vram: 240, variants: [], kvBytesPerToken: 0, kvSource: 'none', totalParams: 240 };
+
+  app.setGpuType('B300-288GB');
+  const fitB300 = modelFitsGPU(model240, 1);
+  assert.equal(fitB300.fits, true);
+  assert.ok(Math.abs(fitB300.usable - 288 * 0.92) < 1e-9);
+
+  app.setGpuType('B200-192GB');
+  const fitB200 = modelFitsGPU(model240, 1);
+  assert.equal(fitB200.fits, false);
+  assert.equal(fitB200.reason, 'vram');
+  assert.ok(Math.abs(fitB200.usable - 192 * 0.92) < 1e-9);
+});
+
+test('data: every Dec 2026 seasonal model (ids 151-170) has kvSource and non-trivial KV at its advertised context', () => {
+  app.setKVDtype('fp16');
+  const added = MODELS_DATA.filter(m => m.id >= 151);
+  assert.equal(added.length, 20, `expected 20 seasonal models, got ${added.length}`);
+  for (const m of added) {
+    assert.ok(['config', 'mirror', 'estimate'].includes(m.kvSource), `${m.name} kvSource missing/invalid: ${m.kvSource}`);
+    assert.ok(m.contextLength > 0, `${m.name} contextLength must be > 0`);
+    const kvGB = estKVCacheGB(m, m.contextLength);
+    assert.ok(kvGB >= 1.0, `${m.name} KV @ ${m.contextLength} = ${kvGB.toFixed(3)} GB is implausibly small`);
+  }
+});
+
+test('precSupportLevel & isPrecCompatible: INT8 is sw on all Blackwell (B100/B200/B300), native on L4/A100/H100/H200, and still passes quant gate', () => {
+  for (const g of ['B100-192GB', 'B200-192GB', 'B300-288GB']) {
+    assert.equal(GPU_QUANT_COMPAT[g].INT8, 'sw', `${g} INT8 must be sw`);
+    assert.equal(precSupportLevel('INT8', g), 'sw', `${g} precSupportLevel INT8`);
+    assert.equal(isPrecCompatible('INT8', g), true, `${g} INT8 must remain compatible via sw fallback`);
+  }
+  for (const g of ['L4-24GB', 'A100-80GB', 'H100-80GB', 'H200-141GB']) {
+    assert.equal(GPU_QUANT_COMPAT[g].INT8, 'native', `${g} INT8 must be native`);
+    assert.equal(precSupportLevel('INT8', g), 'native', `${g} precSupportLevel INT8`);
+    assert.equal(isPrecCompatible('INT8', g), true, `${g} INT8 compatible`);
+  }
+  // Verify an INT8-only synthetic model still fits Blackwell at 0.92 util (count does not drop)
+  app.setMemUtil(0.92);
+  app.setKVContext(0);
+  const int8Only = { prec: 'INT8', vram: 100, variants: [], kvBytesPerToken: 0, kvSource: 'none', totalParams: 100 };
+  for (const g of ['B100-192GB', 'B200-192GB', 'B300-288GB']) {
+    app.setGpuType(g);
+    const fit = modelFitsGPU(int8Only, 1);
+    assert.equal(fit.fits, true, `INT8 model must still fit on ${g}`);
+    assert.equal(fit.level, 'sw', `INT8 fit level on ${g} must report sw`);
   }
 });

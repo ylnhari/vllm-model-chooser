@@ -31,7 +31,7 @@ Static, no-build web application that helps users select vLLM-compatible LLM mod
 | Model inventory | `recipes.vllm.ai/models.json` | `hf_id` = **case-sensitive** recipe path (e.g. `Google/gemma-4-12B-it`, not `google/`). `json` = recipe URL. |
 | Model specs (params, active, context, dense/MoE) | `recipes.vllm.ai/<hf_id>.json` → `.model` | `parameter_count`, `active_parameters`, `context_length`, `architecture`. Cross-check context with HuggingFace `config.json` (`max_position_embeddings`). |
 | Variants & precisions | recipe `.variants.*` | `precision`, `vram_minimum_gb` (**KV-INCLUSIVE — never copy into our weight-only `vram`**), `description` (free-text hardware hints, e.g. "for Blackwell GPUs", "fits on 1xA100"). There is **no structured per-variant GPU list** — the hardware hints live in `description` + `hardware_overrides` keys (`blackwell`/`hopper`/`amd`). |
-| Quant × GPU compatibility (`GPU_QUANT_COMPAT`) | [vLLM quantization "supported hardware" docs](https://docs.vllm.ai/en/latest/features/quantization/supported_hardware/) | The canonical method × architecture matrix. Corroborate per-model with recipe variant `description` + `hardware_overrides`. |
+| Quant × GPU compatibility (`GPU_QUANT_COMPAT`) | [vLLM quantization "supported hardware" docs](https://docs.vllm.ai/en/latest/features/quantization/#supported-hardware) | The canonical method × architecture matrix. Corroborate per-model with recipe variant `description` + `hardware_overrides`. |
 | GPU hardware specs (`GPU_CONFIG`) | NVIDIA datasheets | VRAM / arch / sm / memory. Recipe `recommended_command.hardware_profile.description` gives authoritative blurbs ("NVIDIA H200 SXM 141 GB HBM3e"). |
 | Weight-only VRAM (our `vram`) | **computed** | `totalParams × bytesPerParam` (see formula below). Never copy the recipe's KV-inclusive `vram_minimum_gb`. |
 | Benchmarks | curated | Hand-maintained; the generator preserves them. |
@@ -41,7 +41,7 @@ Static, no-build web application that helps users select vLLM-compatible LLM mod
 - MXFP4 → native on Blackwell, **software elsewhere incl. A100** (gpt-oss-120b: "fits on 1xA100 80GB").
 - MXFP8 → **native on Blackwell MX tensor cores only** (MiniMax-M3: "Blackwell ... for native MX tensor core").
 - FP8 → native on Ada/Hopper/Blackwell, **software (Marlin) on Ampere**.
-- INT8 (W8A8) → **native on all listed GPUs** (all are Ampere+/sm_80+ with int8 tensor cores; vLLM's CUTLASS int8 GEMM is the native path).
+- INT8 (W8A8) → **native on L4/A100/H100/H200 (sm_80–sm_90); vLLM SW on all Blackwell (B100/B200/B300, sm_100/sm_103)** ([vLLM int8_w8a8 docs](https://docs.vllm.ai/en/latest/features/quantization/llm_compressor/int8_w8a8/): supported on compute capability > 7.5 up to Hopper, unsupported natively >= 10.0; `scaled_mm_c3x_sm100.cu` has no int8 kernel so vLLM falls back to Triton; on HGX B300 NVIDIA lists INT8 Tensor Core at 3 POPS sparse vs 72 POPS on HGX B200).
 - INT4/AWQ/GPTQ (W4A16) → **software on all** (weights dequantised to FP16 for compute via Marlin — no int4 tensor-core math).
 
 **Where these live & how to update:**
@@ -83,7 +83,7 @@ diverge, so **edit `shared/prec.mjs` and mirror the change into `app.js`**.
 4. Only these stay curated (the generator never overwrites them): `type`, and `vram`
    **only for mixed-precision** models (MXFP4/`FP4+FP8`/`AMD-FP8`, where the naive
    formula is wrong — e.g. gpt-oss).
-5. **Do not add benchmark scores.** They were removed on purpose: only 2/108 models
+5. **Do not add benchmark scores.** They were removed on purpose: only 2/135 models
    expose structured eval metrics on HF (`cardData.model-index`), and those aren't
    comparable across models. Hand-curated scores have no verifiable source, and this
    tool's whole contract is that every number traces to one. A test enforces this.

@@ -36,6 +36,8 @@ const GPU_CONFIG = {
   'H200-141GB': { vram: 141, architecture: 'Hopper',       sm: 'sm_90',  memory: 'HBM3e', name: 'H200 141GB' },
   'B100-192GB': { vram: 192, architecture: 'Blackwell',    sm: 'sm_100', memory: 'HBM3e', name: 'B100 192GB' },
   'B200-192GB': { vram: 192, architecture: 'Blackwell',    sm: 'sm_100', memory: 'HBM3e', name: 'B200 192GB' },
+  // NVIDIA Technical Blog "Inside NVIDIA Blackwell Ultra" (288 GB HBM3e, 8 TB/s): https://developer.nvidia.com/blog/inside-nvidia-blackwell-ultra-the-chip-powering-the-ai-factory-era/ ; sm_103: vLLM v0.31.0 release notes ("SM100/SM103" kernels): https://github.com/vllm-project/vllm/releases
+  'B300-288GB': { vram: 288, architecture: 'Blackwell Ultra', sm: 'sm_103', memory: 'HBM3e', name: 'B300 288GB' },
 };
 
 // Tri-state quantization support. Present key = supported; value = how.
@@ -49,17 +51,25 @@ const GPU_CONFIG = {
 //  - FP8 is native on Ada/Hopper/Blackwell, software (Marlin) on Ampere.
 //  - MXFP8 is native on Blackwell MX tensor cores ("Blackwell ... for native MX
 //    tensor core"), unsupported elsewhere.
-//  - INT8 (W8A8) runs on native INT8 tensor cores on every arch here — all are
-//    Ampere+ (sm_80+) and have IMMA/int8 tensor cores; vLLM's CUTLASS int8 scaled_mm
-//    is the native path. INT4/AWQ/GPTQ (W4A16) differ: weights are dequantised to
-//    FP16 for compute (Marlin), so they stay 'sw' (no int4 tensor-core math).
+//  - INT8 (W8A8) is native on Ada/Ampere/Hopper (`sm_80`–`sm_90`): vLLM's
+//    https://docs.vllm.ai/en/latest/features/quantization/llm_compressor/int8_w8a8/
+//    states "INT8 computation is supported on NVIDIA GPUs with compute capability > 7.5
+//    (Turing, Ampere, Ada Lovelace, Hopper)" and "INT8 is not supported on compute
+//    capability >= 10.0". On Blackwell (`sm_100`/`sm_103`),
+//    `csrc/quantization/w8a8/cutlass/scaled_mm_c3x_sm100.cu` has no int8 kernel, so
+//    vLLM falls back to the Triton software path ('sw'). INT4/AWQ/GPTQ (W4A16) differ:
+//    weights are dequantised to FP16 for compute (Marlin), so they stay 'sw' (no int4
+//    tensor-core math).
 const GPU_QUANT_COMPAT = {
   'L4-24GB':    { BF16: 'native', FP8: 'native', INT8: 'native', INT4: 'sw', MXFP4: 'sw' },
   'A100-80GB':  { BF16: 'native', FP8: 'sw',     INT8: 'native', INT4: 'sw', MXFP4: 'sw' },
   'H100-80GB':  { BF16: 'native', FP8: 'native', INT8: 'native', INT4: 'sw', MXFP4: 'sw' },
   'H200-141GB': { BF16: 'native', FP8: 'native', INT8: 'native', INT4: 'sw', MXFP4: 'sw' },
-  'B100-192GB': { BF16: 'native', FP8: 'native', INT8: 'native', INT4: 'sw', NVFP4: 'native', MXFP4: 'native', MXFP8: 'native' },
-  'B200-192GB': { BF16: 'native', FP8: 'native', INT8: 'native', INT4: 'sw', NVFP4: 'native', MXFP4: 'native', MXFP8: 'native' },
+  // INT8 is 'sw' on sm_100: compute capability >= 10.0 unsupported for native INT8 per https://docs.vllm.ai/en/latest/features/quantization/llm_compressor/int8_w8a8/ and no int8 kernel in csrc/quantization/w8a8/cutlass/scaled_mm_c3x_sm100.cu (Triton fallback).
+  'B100-192GB': { BF16: 'native', FP8: 'native', INT8: 'sw',     INT4: 'sw', NVFP4: 'native', MXFP4: 'native', MXFP8: 'native' },
+  'B200-192GB': { BF16: 'native', FP8: 'native', INT8: 'sw',     INT4: 'sw', NVFP4: 'native', MXFP4: 'native', MXFP8: 'native' },
+  // B200 base + INT8:'sw' — NVIDIA HGX (https://www.nvidia.com/en-us/data-center/hgx/: INT8 Tensor Core HGX B300 "3 POPS" vs HGX B200 "72 POPS", sparse, 8 GPUs), arXiv:2608.11693, https://docs.vllm.ai/en/latest/features/quantization/llm_compressor/int8_w8a8/ (>= 10.0 unsupported) & csrc/quantization/w8a8/cutlass/scaled_mm_c3x_sm100.cu (Triton fallback).
+  'B300-288GB': { BF16: 'native', FP8: 'native', INT8: 'sw',     INT4: 'sw', NVFP4: 'native', MXFP4: 'native', MXFP8: 'native' },
 };
 
 function loadCurrentModels() {
@@ -179,13 +189,25 @@ function pureWeightVram(totalParams, prec) {
 // Returns null when geometry is unavailable (gated repo / missing fields).
 // Descend through nested wrapper configs (multimodal/omni models bury the text
 // decoder under text_config / thinker_config / …) to the block carrying attention geometry.
+function hasAttnGeom(c) {
+  return Boolean(c && (c.num_hidden_layers || c.n_layers || c.hybrid_override_pattern || c.layers_block_type) && (c.num_attention_heads || c.n_heads));
+}
+
 function descendToAttn(cfg) {
   const WRAP = ['text_config', 'language_config', 'llm_config', 'thinker_config', 'decoder', 'llm'];
   let c = cfg || {};
   for (let i = 0; i < 5; i++) {
-    const geom = c && (c.num_hidden_layers || c.n_layers || c.hybrid_override_pattern) && (c.num_attention_heads || c.n_heads);
-    if (geom) return c;
+    // Prefer an explicit decoder/text sub-config when it carries geometry (e.g. Hy4 has
+    // stale top-level scalar fields alongside the authoritative text_config MLA block).
     let next = null;
+    for (const k of WRAP) {
+      if (c && typeof c[k] === 'object' && c[k] && (hasAttnGeom(c[k]) || WRAP.some(wk => c[k][wk]))) {
+        next = c[k];
+        break;
+      }
+    }
+    if (next) { c = next; continue; }
+    if (hasAttnGeom(c)) return c;
     for (const k of WRAP) { if (c && typeof c[k] === 'object' && c[k]) { next = c[k]; break; } }
     if (!next) break;
     c = next;
@@ -198,7 +220,7 @@ function descendToAttn(cfg) {
 function gqaBytes(c, swa = false) {
   const p = swa ? 'swa_' : '';
   const nHeads = c[`${p}num_attention_heads`] ?? c.num_attention_heads ?? c.n_heads;
-  const kvHeads = c[`${p}num_key_value_heads`] ?? (swa ? null : (c.num_key_value_heads ?? c.n_kv_heads ?? nHeads));
+  const kvHeads = c[`${p}num_key_value_heads`] ?? (swa ? null : (c.num_key_value_heads ?? c.n_kv_heads ?? c.num_attention_groups ?? nHeads));
   let kDim = c[`${p}head_dim`] ?? (swa ? null : (c.head_dim ?? c.attention_head_dim));
   if (!swa && !kDim && (c.hidden_size || c.dim) && nHeads) kDim = (c.hidden_size || c.dim) / nHeads;
   if (!kvHeads || !kDim) return null;
@@ -242,21 +264,69 @@ function classifyLayers(c) {
     const full = c.hybrid_layer_pattern.filter(x => Number(x) === 0).length;
     if (full + sliding > 0) return { full, sliding, swaGeom: true };
   }
-  // Explicit per-layer types (Gemma-3 newer configs, Qwen3-Next, …).
-  if (Array.isArray(c.layer_types)) {
-    const full = c.layer_types.filter(t => String(t).includes('full')).length;
-    const sliding = c.layer_types.filter(t => String(t).includes('sliding')).length;
-    if (full + sliding > 0) return { full, sliding };
+  // Kimi Linear / Kimi-K3 style: explicit full_attn_layers alongside KDA linear layers.
+  if (Array.isArray(c.linear_attn_config?.full_attn_layers)) {
+    return { full: c.linear_attn_config.full_attn_layers.length, sliding: 0 };
   }
   const layers = c.num_hidden_layers ?? c.n_layers;
+  // DeepSeek-V4.1 Causal Encoder-Decoder: only kv_source_layer_ids own persistent compressed KV
+  // caches (compressed by compress_ratios[sid]); all backbone layers also keep SWA caches.
+  // Note: the lightning-indexer cache (index_source_layer_ids) is not counted, so the KV
+  // figure is a small lower bound for these models.
+  if (layers && Array.isArray(c.kv_source_layer_ids) && c.kv_source_layer_ids.length > 0 && Array.isArray(c.compress_ratios)) {
+    const sources = [...new Set(c.kv_source_layer_ids)].filter(id => id >= 0 && id < layers);
+    const full = sources.reduce((sum, id) => sum + 1 / Math.max(1, Number(c.compress_ratios[id]) || 1), 0);
+    return { full, sliding: c.sliding_window ? layers : 0 };
+  }
+  // Mistral-Large-4 style KV sharing: layers with kv_source_layers[i] != i reuse the source's cache.
+  if (Array.isArray(c.kv_source_layers) && c.kv_source_layers.length > 0) {
+    const n = layers ?? c.kv_source_layers.length;
+    const uniqueSources = new Set(c.kv_source_layers.slice(0, n));
+    if (uniqueSources.size > 0) return { full: uniqueSources.size, sliding: 0 };
+  }
+  // Explicit per-layer types (Gemma-3 newer configs, Qwen3-Next/Qwen4, Hy4/Hy4-flash, Step-5).
+  // Slice to `num_hidden_layers` so trailing MTP speculative layers (e.g. Step-5) aren't counted.
+  if (Array.isArray(c.layer_types)) {
+    const lt = layers ? c.layer_types.slice(0, layers) : c.layer_types;
+    const full = lt.filter(t => /full|indexed|sparse/i.test(String(t)) && !/sliding|linear|mamba/i.test(String(t))).length;
+    const sliding = lt.filter(t => /sliding/i.test(String(t))).length;
+    if (full + sliding > 0) return { full, sliding };
+  }
   if (!layers) return null;
+
+  // Inkling-2 / Inkling-2-Loop: local_layer_ids use sliding_window_size; looped core layers
+  // run `num_passes` times with a separate KV cache per pass unless `loop_share_cache` is true.
+  if (Array.isArray(c.local_layer_ids)) {
+    const localSet = new Set(c.local_layer_ids.filter(i => i >= 0 && i < layers));
+    let full = layers - localSet.size;
+    let sliding = localSet.size;
+    if (c.loop_config && c.loop_config.num_passes > 1 && !c.loop_share_cache) {
+      const extra = c.loop_config.num_passes - 1;
+      const end = Math.min(c.loop_config.core_end, layers);
+      for (let i = Math.max(0, c.loop_config.core_start); i < end; i++) {
+        if (localSet.has(i)) sliding += extra;
+        else full += extra;
+      }
+    }
+    return { full, sliding, swaGeom: !!(c.swa_num_key_value_heads || c.swa_head_dim) };
+  }
+  // Bailing / Ling hybrid (e.g. Ling-3.1-flash, Ling-3.2-air): 1 full MLA per layer_group_size,
+  // remainder use linear KDA attention (fixed state, no sequence-growing KV cache).
+  if (c.layer_group_size > 1 && String(c.model_type || '').includes('hybrid')) {
+    const tailStart = Math.floor(layers / c.layer_group_size) * c.layer_group_size;
+    let full = 0;
+    for (let i = 0; i < layers; i++) {
+      if ((i + 1) % c.layer_group_size === 0 || i >= tailStart) full++;
+    }
+    if (full > 0) return { full, sliding: 0 };
+  }
 
   // A declared `sliding_window` only caps the cache if it is actually IN EFFECT:
   //  - Qwen2/Qwen2.5 declare it but gate it behind `use_sliding_window: false` — the window
   //    is disabled and the model is plain full attention. Honouring it capped Qwen2.5-VL-7B
   //    at its 32K window against a real 128K context: a 4x UNDER-count.
   //  - Sparse-attention models (DeepSeek DSA) keep the full cache regardless (see above).
-  const windowActive = c.use_sliding_window !== false && !isSparseAttention(c) && c.sliding_window;
+  const windowActive = c.use_sliding_window !== false && !isSparseAttention(c) && (c.sliding_window || c.sliding_window_size);
   if (windowActive) {
     const pattern = c.sliding_window_pattern;
     if (pattern && pattern > 1) {                    // Gemma-3: every Nth layer is global
@@ -289,7 +359,7 @@ function kvBytesPerTokenFromConfig(rawCfg) {
   // full-attention geometry when they don't.
   const slidingPerLayer = (split.swaGeom ? gqaBytes(c, true) : null) ?? fullPerLayer;
 
-  const window = c.sliding_window || 0;
+  const window = c.sliding_window || c.sliding_window_size || 0;
   // Sliding layers with no window to cap them are unbounded — count them as full
   // attention rather than silently under-counting.
   if (split.sliding > 0 && !window) {
@@ -317,6 +387,7 @@ const HF_CONFIG_MIRROR = {
   'meta-llama/Llama-4-Scout-17B-16E-Instruct': 'unsloth/Llama-4-Scout-17B-16E-Instruct',
   'google/translategemma-27b-it': 'unsloth/gemma-3-27b-it',   // translategemma = Gemma-3-27B backbone
   'zai-org/GLM-GA': 'zai-org/GLM-4-9B-0414',                  // GLM-GA = GLM-4 9B family
+  'meta-models/Muse-Spark-Open-816B-A42B': 'unsloth/Muse-Spark-Open-816B-A42B', // gated repo -> identical config
 };
 
 // Explicit KV overrides for models with no fetchable config AND no mirror.
