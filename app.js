@@ -709,13 +709,13 @@ function openGPUInfoModal() {
     const FORMAT_NOTE = {
         BF16: 'Universal baseline — every listed GPU runs FP16/BF16 on native tensor cores.',
         FP8: 'Native on Ada (4th-gen) & Hopper+ via Transformer Engine; software (Marlin) on Ampere.',
-        INT8: 'W8A8 int8 GEMM on native int8 tensor cores on Ada–Blackwell (sm_80–sm_100); B300 (sm_103) drops integer tcgen05 instructions and runs via vLLM software fallback.',
+        INT8: 'W8A8 int8 GEMM on native int8 tensor cores on Ada/Ampere/Hopper (sm_80–sm_90); Blackwell (B100/B200/B300, compute capability >= 10.0) has no CUTLASS int8 kernel and runs via vLLM Triton software fallback.',
         INT4: 'INT4/AWQ/GPTQ (W4A16) weights are dequantised to FP16 for compute (Marlin) — software on all GPUs.',
         NVFP4: 'Blackwell FP4 tensor cores only — vLLM recipes gate NVFP4 checkpoints to Blackwell. NVIDIA ModelOpt format.',
         MXFP4: 'OCP MXFP4 format (e.g. gpt-oss, DeepSeek-V4/V4.1). Native on Blackwell; software path elsewhere (runs as block FP8 on Hopper in vLLM v0.33+; fits a single A100).',
         MXFP8: 'OCP MXFP8 microscaling format. Native on Blackwell MX tensor cores (B200/B300); unsupported on earlier GPUs.',
     };
-    // One representative GPU key per architecture column (H200 ≡ H100, B200 ≡ B100; B300 differs on INT8).
+    // One representative GPU key per architecture column (H200 ≡ H100, B200 ≡ B100; B300 keeps a separate column for Blackwell Ultra).
     const COLUMNS = [
         { label: 'L4', sub: 'Ada', gpu: 'L4-24GB' },
         { label: 'A100', sub: 'Ampere', gpu: 'A100-80GB' },

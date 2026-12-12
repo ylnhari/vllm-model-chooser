@@ -552,3 +552,26 @@ test('data: every Dec 2026 seasonal model (ids 151-170) has kvSource and non-tri
     assert.ok(kvGB >= 1.0, `${m.name} KV @ ${m.contextLength} = ${kvGB.toFixed(3)} GB is implausibly small`);
   }
 });
+
+test('precSupportLevel & isPrecCompatible: INT8 is sw on all Blackwell (B100/B200/B300), native on L4/A100/H100/H200, and still passes quant gate', () => {
+  for (const g of ['B100-192GB', 'B200-192GB', 'B300-288GB']) {
+    assert.equal(GPU_QUANT_COMPAT[g].INT8, 'sw', `${g} INT8 must be sw`);
+    assert.equal(precSupportLevel('INT8', g), 'sw', `${g} precSupportLevel INT8`);
+    assert.equal(isPrecCompatible('INT8', g), true, `${g} INT8 must remain compatible via sw fallback`);
+  }
+  for (const g of ['L4-24GB', 'A100-80GB', 'H100-80GB', 'H200-141GB']) {
+    assert.equal(GPU_QUANT_COMPAT[g].INT8, 'native', `${g} INT8 must be native`);
+    assert.equal(precSupportLevel('INT8', g), 'native', `${g} precSupportLevel INT8`);
+    assert.equal(isPrecCompatible('INT8', g), true, `${g} INT8 compatible`);
+  }
+  // Verify an INT8-only synthetic model still fits Blackwell at 0.92 util (count does not drop)
+  app.setMemUtil(0.92);
+  app.setKVContext(0);
+  const int8Only = { prec: 'INT8', vram: 100, variants: [], kvBytesPerToken: 0, kvSource: 'none', totalParams: 100 };
+  for (const g of ['B100-192GB', 'B200-192GB', 'B300-288GB']) {
+    app.setGpuType(g);
+    const fit = modelFitsGPU(int8Only, 1);
+    assert.equal(fit.fits, true, `INT8 model must still fit on ${g}`);
+    assert.equal(fit.level, 'sw', `INT8 fit level on ${g} must report sw`);
+  }
+});

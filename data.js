@@ -102,7 +102,7 @@ const GPU_QUANT_COMPAT = {
     "B100-192GB": {
         "BF16": "native",
         "FP8": "native",
-        "INT8": "native",
+        "INT8": "sw",
         "INT4": "sw",
         "NVFP4": "native",
         "MXFP4": "native",
@@ -111,7 +111,7 @@ const GPU_QUANT_COMPAT = {
     "B200-192GB": {
         "BF16": "native",
         "FP8": "native",
-        "INT8": "native",
+        "INT8": "sw",
         "INT4": "sw",
         "NVFP4": "native",
         "MXFP4": "native",

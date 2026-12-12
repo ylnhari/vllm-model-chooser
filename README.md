@@ -13,7 +13,7 @@ Interactive web tool to find the optimal vLLM-compatible LLM for any GPU setup. 
 ## Features
 
 - **7 GPU types**: L4, A100, H100, H200, B100, B200, B300 — with 1–8× multi-GPU
-- **VRAM + quantization dual check**: Models are filtered by BOTH memory budget AND quantization format compatibility, tri-state native/software/unsupported (NVFP4 → Blackwell only; MXFP4 → software on A100/Hopper where DeepSeek-V4/V4.1 MXFP4 runs as block FP8 as of vLLM v0.33, native on Blackwell; INT8 → native on L4–B200, software fallback on B300)
+- **VRAM + quantization dual check**: Models are filtered by BOTH memory budget AND quantization format compatibility, tri-state native/software/unsupported (NVFP4 → Blackwell only; MXFP4 → software on A100/Hopper where DeepSeek-V4/V4.1 MXFP4 runs as block FP8 as of vLLM v0.33, native on Blackwell; INT8 → native on L4/A100/H100/H200, vLLM SW Triton fallback on all Blackwell B100/B200/B300)
 - **vLLM-faithful memory budget**: `budget = physical × gpu-memory-utilization` is the ceiling for the whole vLLM instance, and `KV pool ≤ budget − weights` — the same accounting vLLM does. The utilization is a **user control** (default 0.92, vLLM's own), not a buried constant. The activation peak vLLM measures at startup is deliberately **not** modelled, so the KV pool is shown as an upper bound.
 - **"Tight" fit verdict**: a fit that leaves under **8 GB per GPU** of headroom (budget − weights − KV) is shown as an amber ✓ instead of green. The 8 GB band is a heuristic warning sized from real vLLM startup logs (per-GPU activation peaks of about 0.1–18 GiB), never a subtracted quantity — a tight fit is still a fit.
 - **Real KV-cache geometry**: computed per model from its HuggingFace `config.json` — including MLA (DeepSeek) and **sliding-window attention**, where only some layers cache the full context and the rest are capped at the window. Selectable FP16/FP8 KV dtype (vLLM v0.32+ also supports NVFP4 KV on SM8x/SM12x and defaults GLM-5.x to FP8 KV on SM100).
@@ -72,7 +72,7 @@ Tri-state: **Native** = hardware tensor cores · **vLLM SW** = software path (lo
 |--------|----------|---------------|--------------------|-----------------------|------------------------|
 | BF16 | Native ✓ | Native ✓ | Native ✓ | Native ✓ | Native ✓ |
 | FP8 | Native ✓ | vLLM SW ✓ | Native ✓ | Native ✓ | Native ✓ |
-| INT8 (W8A8) | Native ✓ | Native ✓ | Native ✓ | Native ✓ | vLLM SW ✓ |
+| INT8 (W8A8) | Native ✓ | Native ✓ | Native ✓ | vLLM SW ✓ | vLLM SW ✓ |
 | INT4/AWQ/GPTQ | vLLM SW ✓ | vLLM SW ✓ | vLLM SW ✓ | vLLM SW ✓ | vLLM SW ✓ |
 | NVFP4 | ✗ | ✗ | ✗ | Native ✓ | Native ✓ |
 | MXFP4 | vLLM SW ✓ | vLLM SW ✓ | vLLM SW ✓ | Native ✓ | Native ✓ |
@@ -123,6 +123,7 @@ But the inverse trap is worse. **A declared `sliding_window` does not mean the c
 
 - **Qwen2/2.5** declare `sliding_window` but disable it via `use_sliding_window: false` → plain full attention.
 - **DeepSeek-V4** pairs it with **sparse attention** (`index_topk`): sparsity changes which tokens you *attend to*, not which you *store*. The full MLA cache is kept. Reading the window as a cap reported **0.016 GB of KV for a 284B model at 1M context** — the real figure is ~52 GB.
+- **DeepSeek-V4.1** compresses persistent KV across `kv_source_layer_ids` (`compress_ratios`) plus sliding-window caches; the lightning-indexer cache (`index_source_layer_ids`) is not counted, so the KV figure is a small lower bound.
 - **MiMo-V2** uses `hybrid_layer_pattern` (`0` = full, `1` = SWA with separate `swa_*` head geometry).
 
 A test now fails on any model whose KV comes out implausibly small for its own advertised context.

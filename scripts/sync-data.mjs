@@ -51,19 +51,25 @@ const GPU_CONFIG = {
 //  - FP8 is native on Ada/Hopper/Blackwell, software (Marlin) on Ampere.
 //  - MXFP8 is native on Blackwell MX tensor cores ("Blackwell ... for native MX
 //    tensor core"), unsupported elsewhere.
-//  - INT8 (W8A8) runs on native INT8 tensor cores on every arch here — all are
-//    Ampere+ (sm_80+) and have IMMA/int8 tensor cores; vLLM's CUTLASS int8 scaled_mm
-//    is the native path. INT4/AWQ/GPTQ (W4A16) differ: weights are dequantised to
-//    FP16 for compute (Marlin), so they stay 'sw' (no int4 tensor-core math).
+//  - INT8 (W8A8) is native on Ada/Ampere/Hopper (`sm_80`–`sm_90`): vLLM's
+//    https://docs.vllm.ai/en/latest/features/quantization/llm_compressor/int8_w8a8/
+//    states "INT8 computation is supported on NVIDIA GPUs with compute capability > 7.5
+//    (Turing, Ampere, Ada Lovelace, Hopper)" and "INT8 is not supported on compute
+//    capability >= 10.0". On Blackwell (`sm_100`/`sm_103`),
+//    `csrc/quantization/w8a8/cutlass/scaled_mm_c3x_sm100.cu` has no int8 kernel, so
+//    vLLM falls back to the Triton software path ('sw'). INT4/AWQ/GPTQ (W4A16) differ:
+//    weights are dequantised to FP16 for compute (Marlin), so they stay 'sw' (no int4
+//    tensor-core math).
 const GPU_QUANT_COMPAT = {
   'L4-24GB':    { BF16: 'native', FP8: 'native', INT8: 'native', INT4: 'sw', MXFP4: 'sw' },
   'A100-80GB':  { BF16: 'native', FP8: 'sw',     INT8: 'native', INT4: 'sw', MXFP4: 'sw' },
   'H100-80GB':  { BF16: 'native', FP8: 'native', INT8: 'native', INT4: 'sw', MXFP4: 'sw' },
   'H200-141GB': { BF16: 'native', FP8: 'native', INT8: 'native', INT4: 'sw', MXFP4: 'sw' },
-  'B100-192GB': { BF16: 'native', FP8: 'native', INT8: 'native', INT4: 'sw', NVFP4: 'native', MXFP4: 'native', MXFP8: 'native' },
-  'B200-192GB': { BF16: 'native', FP8: 'native', INT8: 'native', INT4: 'sw', NVFP4: 'native', MXFP4: 'native', MXFP8: 'native' },
-  // B200 base except INT8:'sw' — SM103 lacks integer tcgen05 instructions (NVIDIA cuBLASDx API Card: Blackwell Pipeline) and vLLM/CUTLASS has no native SM103 INT8 tensor GEMM (falls back to Triton/sw): https://docs.vllm.ai/en/latest/features/quantization/#supported-hardware
-  'B300-288GB': { BF16: 'native', FP8: 'native', INT8: 'sw', INT4: 'sw', NVFP4: 'native', MXFP4: 'native', MXFP8: 'native' },
+  // INT8 is 'sw' on sm_100: compute capability >= 10.0 unsupported for native INT8 per https://docs.vllm.ai/en/latest/features/quantization/llm_compressor/int8_w8a8/ and no int8 kernel in csrc/quantization/w8a8/cutlass/scaled_mm_c3x_sm100.cu (Triton fallback).
+  'B100-192GB': { BF16: 'native', FP8: 'native', INT8: 'sw',     INT4: 'sw', NVFP4: 'native', MXFP4: 'native', MXFP8: 'native' },
+  'B200-192GB': { BF16: 'native', FP8: 'native', INT8: 'sw',     INT4: 'sw', NVFP4: 'native', MXFP4: 'native', MXFP8: 'native' },
+  // B200 base + INT8:'sw' — NVIDIA HGX (https://www.nvidia.com/en-us/data-center/hgx/: INT8 Tensor Core HGX B300 "3 POPS" vs HGX B200 "72 POPS", sparse, 8 GPUs), arXiv:2608.11693, https://docs.vllm.ai/en/latest/features/quantization/llm_compressor/int8_w8a8/ (>= 10.0 unsupported) & csrc/quantization/w8a8/cutlass/scaled_mm_c3x_sm100.cu (Triton fallback).
+  'B300-288GB': { BF16: 'native', FP8: 'native', INT8: 'sw',     INT4: 'sw', NVFP4: 'native', MXFP4: 'native', MXFP8: 'native' },
 };
 
 function loadCurrentModels() {
@@ -265,6 +271,8 @@ function classifyLayers(c) {
   const layers = c.num_hidden_layers ?? c.n_layers;
   // DeepSeek-V4.1 Causal Encoder-Decoder: only kv_source_layer_ids own persistent compressed KV
   // caches (compressed by compress_ratios[sid]); all backbone layers also keep SWA caches.
+  // Note: the lightning-indexer cache (index_source_layer_ids) is not counted, so the KV
+  // figure is a small lower bound for these models.
   if (layers && Array.isArray(c.kv_source_layer_ids) && c.kv_source_layer_ids.length > 0 && Array.isArray(c.compress_ratios)) {
     const sources = [...new Set(c.kv_source_layer_ids)].filter(id => id >= 0 && id < layers);
     const full = sources.reduce((sum, id) => sum + 1 / Math.max(1, Number(c.compress_ratios[id]) || 1), 0);

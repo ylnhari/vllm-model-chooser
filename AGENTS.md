@@ -41,7 +41,7 @@ Static, no-build web application that helps users select vLLM-compatible LLM mod
 - MXFP4 → native on Blackwell, **software elsewhere incl. A100** (gpt-oss-120b: "fits on 1xA100 80GB").
 - MXFP8 → **native on Blackwell MX tensor cores only** (MiniMax-M3: "Blackwell ... for native MX tensor core").
 - FP8 → native on Ada/Hopper/Blackwell, **software (Marlin) on Ampere**.
-- INT8 (W8A8) → **native on L4–B200 (sm_80–sm_100); software on B300 (sm_103)** (L4/A100/H100/H200/B100/B200 use int8 tensor cores / CUTLASS int8 GEMM; SM103 drops integer `tcgen05` instructions and falls back to software/Triton INT8).
+- INT8 (W8A8) → **native on L4/A100/H100/H200 (sm_80–sm_90); vLLM SW on all Blackwell (B100/B200/B300, sm_100/sm_103)** ([vLLM int8_w8a8 docs](https://docs.vllm.ai/en/latest/features/quantization/llm_compressor/int8_w8a8/): supported on compute capability > 7.5 up to Hopper, unsupported natively >= 10.0; `scaled_mm_c3x_sm100.cu` has no int8 kernel so vLLM falls back to Triton; on HGX B300 NVIDIA lists INT8 Tensor Core at 3 POPS sparse vs 72 POPS on HGX B200).
 - INT4/AWQ/GPTQ (W4A16) → **software on all** (weights dequantised to FP16 for compute via Marlin — no int4 tensor-core math).
 
 **Where these live & how to update:**
