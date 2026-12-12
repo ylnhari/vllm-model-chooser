@@ -107,7 +107,7 @@ At vLLM defaults, mid-size models land in the 1–18 GiB range; 8 GB flags the d
 | H100 80GB | 80 GB | Hopper (sm_90) | HBM3 |
 | H200 141GB | 141 GB | Hopper (sm_90) | HBM3e |
 | B100 192GB | 192 GB | Blackwell (sm_100) | HBM3e |
-| B200 192GB | 192 GB | Blackwell (sm_100) | HBM3e |
+| B200 180GB | 180 GB | Blackwell (sm_100) | HBM3e |
 | B300 288GB | 288 GB | Blackwell Ultra (sm_103) | HBM3e |
 
 ## KV cache

@@ -679,7 +679,13 @@ function applyStateFromURL() {
     if (![...params.keys()].length) return;
     restoringState = true;
     for (const [key, id] of Object.entries(URL_CONTROLS)) {
-        if (params.has(key)) setSelect(id === 'searchInput' ? null : id, params.get(key));
+        // Shared links from before Dec 2026 carry the old B200 key (192 GB); B200 is now 180 GB as vLLM lists it.
+        const LEGACY_GPU_KEYS = { 'B200-192GB': 'B200-180GB' };
+        if (params.has(key)) {
+            let value = params.get(key);
+            if (id === 'gpuTypeSelect' && LEGACY_GPU_KEYS[value]) value = LEGACY_GPU_KEYS[value];
+            setSelect(id === 'searchInput' ? null : id, value);
+        }
         if (key === 'q' && params.has('q')) { const s = document.getElementById('searchInput'); if (s) s.value = params.get('q'); }
     }
     if (params.has('count')) {

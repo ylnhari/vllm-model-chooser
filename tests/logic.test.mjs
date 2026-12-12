@@ -63,7 +63,7 @@ test('normalizePrec: app.js copy matches the shared ../shared/prec.mjs module', 
 // isPrecCompatible — the quantization gate
 // ---------------------------------------------------------------------------
 test('precSupportLevel: NVFP4 is Blackwell-native ONLY (recipes gate it to Blackwell)', () => {
-  assert.equal(precSupportLevel('NVFP4', 'B200-192GB'), 'native');
+  assert.equal(precSupportLevel('NVFP4', 'B200-180GB'), 'native');
   assert.equal(precSupportLevel('NVFP4', 'B100-192GB'), 'native');
   assert.equal(precSupportLevel('NVFP4', 'H100-80GB'), null);
   assert.equal(precSupportLevel('NVFP4', 'A100-80GB'), null);
@@ -71,7 +71,7 @@ test('precSupportLevel: NVFP4 is Blackwell-native ONLY (recipes gate it to Black
 });
 
 test('isPrecCompatible: NVFP4 only compatible on Blackwell', () => {
-  assert.equal(isPrecCompatible('NVFP4', 'B200-192GB'), true);
+  assert.equal(isPrecCompatible('NVFP4', 'B200-180GB'), true);
   assert.equal(isPrecCompatible('NVFP4', 'B100-192GB'), true);
   assert.equal(isPrecCompatible('NVFP4', 'H100-80GB'), false);
   assert.equal(isPrecCompatible('NVFP4', 'A100-80GB'), false);
@@ -81,23 +81,23 @@ test('isPrecCompatible: NVFP4 only compatible on Blackwell', () => {
 test('precSupportLevel: FP8 native on Ada/Hopper/Blackwell, software on Ampere', () => {
   assert.equal(precSupportLevel('FP8', 'L4-24GB'), 'native');
   assert.equal(precSupportLevel('FP8', 'H100-80GB'), 'native');
-  assert.equal(precSupportLevel('FP8', 'B200-192GB'), 'native');
+  assert.equal(precSupportLevel('FP8', 'B200-180GB'), 'native');
   assert.equal(precSupportLevel('FP8', 'A100-80GB'), 'sw');
 });
 
 test('precSupportLevel: MXFP4 native on Blackwell, software everywhere else (recipes run it on A100)', () => {
-  assert.equal(precSupportLevel('MXFP4', 'B200-192GB'), 'native');
+  assert.equal(precSupportLevel('MXFP4', 'B200-180GB'), 'native');
   assert.equal(precSupportLevel('MXFP4', 'H100-80GB'), 'sw');
   assert.equal(precSupportLevel('MXFP4', 'A100-80GB'), 'sw');
   assert.equal(precSupportLevel('MXFP4', 'L4-24GB'), 'sw');
 });
 
 test('precSupportLevel: MXFP8 native on Blackwell only', () => {
-  assert.equal(precSupportLevel('MXFP8', 'B200-192GB'), 'native');
+  assert.equal(precSupportLevel('MXFP8', 'B200-180GB'), 'native');
   assert.equal(precSupportLevel('MXFP8', 'B100-192GB'), 'native');
   assert.equal(precSupportLevel('MXFP8', 'H100-80GB'), null);
   assert.equal(precSupportLevel('MXFP8', 'A100-80GB'), null);
-  assert.equal(isPrecCompatible('MXFP8', 'B200-192GB'), true);
+  assert.equal(isPrecCompatible('MXFP8', 'B200-180GB'), true);
   assert.equal(isPrecCompatible('MXFP8', 'H100-80GB'), false);
 });
 
@@ -111,7 +111,7 @@ test('isPrecCompatible: FP8 everywhere (native or vLLM SW), BF16/INT4 everywhere
 
 test('isPrecCompatible: fail-safe — unknown GPU or unknown format returns true', () => {
   assert.equal(isPrecCompatible('NVFP4', 'NONEXISTENT-GPU'), true);
-  assert.equal(isPrecCompatible('SOME-FUTURE-FORMAT', 'B200-192GB'), true);
+  assert.equal(isPrecCompatible('SOME-FUTURE-FORMAT', 'B200-180GB'), true);
 });
 
 // ---------------------------------------------------------------------------
@@ -175,9 +175,9 @@ test('modelFitsGPU: the quant gate blocks a Blackwell-only NVFP4 variant on Hopp
   assert.equal(blocked.weights, 336);
   assert.equal(blocked.prec, 'NVFP4');
   assert.equal(blocked.reason, 'quant');
-  // 3x B200 = 3*(192*0.95 - 2) = 541GB: base FP8 671 doesn't fit; NVFP4 336 fits VRAM
+  // 3x B200 = 3*(180*0.92) = 496.8GB: base FP8 671 doesn't fit; NVFP4 336 fits VRAM
   // AND is Blackwell-native → the variant is selected.
-  app.setGpuType('B200-192GB');
+  app.setGpuType('B200-180GB');
   const r = modelFitsGPU(m, 3);
   assert.equal(r.fits, true);
   assert.equal(r.variant.prec, 'NVFP4');
@@ -189,7 +189,7 @@ test('modelFitsGPU: the quant gate blocks a Blackwell-only NVFP4 variant on Hopp
 // variant against the SELECTED count. modelFitsGPU now returns the numbers the bar is
 // drawn from, so the two cannot drift apart.
 test('modelFitsGPU: returns the weights/kv/usable it actually decided on', () => {
-  app.setGpuType('B200-192GB');
+  app.setGpuType('B200-180GB');
   app.setKVContext(0);
   const m = MODELS_DATA.find(x => x.id === 120);
   const r = modelFitsGPU(m, 3);
@@ -534,11 +534,11 @@ test('modelFitsGPU: 240 GB weight-only model with KV off fits on 1x B300 at util
   assert.equal(fitB300.fits, true);
   assert.ok(Math.abs(fitB300.usable - 288 * 0.92) < 1e-9);
 
-  app.setGpuType('B200-192GB');
+  app.setGpuType('B200-180GB');
   const fitB200 = modelFitsGPU(model240, 1);
   assert.equal(fitB200.fits, false);
   assert.equal(fitB200.reason, 'vram');
-  assert.ok(Math.abs(fitB200.usable - 192 * 0.92) < 1e-9);
+  assert.ok(Math.abs(fitB200.usable - 180 * 0.92) < 1e-9);
 });
 
 test('data: every Dec 2026 seasonal model (ids 151-170) has kvSource and non-trivial KV at its advertised context', () => {
@@ -554,7 +554,7 @@ test('data: every Dec 2026 seasonal model (ids 151-170) has kvSource and non-tri
 });
 
 test('precSupportLevel & isPrecCompatible: INT8 is sw on all Blackwell (B100/B200/B300), native on L4/A100/H100/H200, and still passes quant gate', () => {
-  for (const g of ['B100-192GB', 'B200-192GB', 'B300-288GB']) {
+  for (const g of ['B100-192GB', 'B200-180GB', 'B300-288GB']) {
     assert.equal(GPU_QUANT_COMPAT[g].INT8, 'sw', `${g} INT8 must be sw`);
     assert.equal(precSupportLevel('INT8', g), 'sw', `${g} precSupportLevel INT8`);
     assert.equal(isPrecCompatible('INT8', g), true, `${g} INT8 must remain compatible via sw fallback`);
@@ -568,10 +568,19 @@ test('precSupportLevel & isPrecCompatible: INT8 is sw on all Blackwell (B100/B20
   app.setMemUtil(0.92);
   app.setKVContext(0);
   const int8Only = { prec: 'INT8', vram: 100, variants: [], kvBytesPerToken: 0, kvSource: 'none', totalParams: 100 };
-  for (const g of ['B100-192GB', 'B200-192GB', 'B300-288GB']) {
+  for (const g of ['B100-192GB', 'B200-180GB', 'B300-288GB']) {
     app.setGpuType(g);
     const fit = modelFitsGPU(int8Only, 1);
     assert.equal(fit.fits, true, `INT8 model must still fit on ${g}`);
     assert.equal(fit.level, 'sw', `INT8 fit level on ${g} must report sw`);
+  }
+});
+
+test('GPU_CONFIG: B200 is 180 GB per GPU as vLLM lists it, and every key names its own VRAM', () => {
+  assert.equal(GPU_CONFIG['B200-180GB'].vram, 180);
+  assert.equal(GPU_CONFIG['B200-192GB'], undefined);
+  for (const [key, cfg] of Object.entries(GPU_CONFIG)) {
+    assert.ok(key.endsWith(`-${cfg.vram}GB`), `${key} must end with its vram (${cfg.vram})`);
+    assert.ok(cfg.name.endsWith(`${cfg.vram}GB`), `${key} name must show its vram`);
   }
 });

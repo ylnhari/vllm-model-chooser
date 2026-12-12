@@ -35,7 +35,8 @@ const GPU_CONFIG = {
   'H100-80GB':  { vram: 80,  architecture: 'Hopper',       sm: 'sm_90',  memory: 'HBM3',  name: 'H100 80GB' },
   'H200-141GB': { vram: 141, architecture: 'Hopper',       sm: 'sm_90',  memory: 'HBM3e', name: 'H200 141GB' },
   'B100-192GB': { vram: 192, architecture: 'Blackwell',    sm: 'sm_100', memory: 'HBM3e', name: 'B100 192GB' },
-  'B200-192GB': { vram: 192, architecture: 'Blackwell',    sm: 'sm_100', memory: 'HBM3e', name: 'B200 192GB' },
+  // B200: 180 GB per GPU as vLLM lists it (https://recipes.vllm.ai/zai-org/GLM-5.2: "8xB200 (180 GB each)"); matches NVIDIA DGX B200 (1,440 GB / 8 GPUs).
+  'B200-180GB': { vram: 180, architecture: 'Blackwell',    sm: 'sm_100', memory: 'HBM3e', name: 'B200 180GB' },
   // NVIDIA Technical Blog "Inside NVIDIA Blackwell Ultra" (288 GB HBM3e, 8 TB/s): https://developer.nvidia.com/blog/inside-nvidia-blackwell-ultra-the-chip-powering-the-ai-factory-era/ ; sm_103: vLLM v0.31.0 release notes ("SM100/SM103" kernels): https://github.com/vllm-project/vllm/releases
   'B300-288GB': { vram: 288, architecture: 'Blackwell Ultra', sm: 'sm_103', memory: 'HBM3e', name: 'B300 288GB' },
 };
@@ -67,7 +68,7 @@ const GPU_QUANT_COMPAT = {
   'H200-141GB': { BF16: 'native', FP8: 'native', INT8: 'native', INT4: 'sw', MXFP4: 'sw' },
   // INT8 is 'sw' on sm_100: compute capability >= 10.0 unsupported for native INT8 per https://docs.vllm.ai/en/latest/features/quantization/llm_compressor/int8_w8a8/ and no int8 kernel in csrc/quantization/w8a8/cutlass/scaled_mm_c3x_sm100.cu (Triton fallback).
   'B100-192GB': { BF16: 'native', FP8: 'native', INT8: 'sw',     INT4: 'sw', NVFP4: 'native', MXFP4: 'native', MXFP8: 'native' },
-  'B200-192GB': { BF16: 'native', FP8: 'native', INT8: 'sw',     INT4: 'sw', NVFP4: 'native', MXFP4: 'native', MXFP8: 'native' },
+  'B200-180GB': { BF16: 'native', FP8: 'native', INT8: 'sw',     INT4: 'sw', NVFP4: 'native', MXFP4: 'native', MXFP8: 'native' },
   // B200 base + INT8:'sw' — NVIDIA HGX (https://www.nvidia.com/en-us/data-center/hgx/: INT8 Tensor Core HGX B300 "3 POPS" vs HGX B200 "72 POPS", sparse, 8 GPUs), arXiv:2608.11693, https://docs.vllm.ai/en/latest/features/quantization/llm_compressor/int8_w8a8/ (>= 10.0 unsupported) & csrc/quantization/w8a8/cutlass/scaled_mm_c3x_sm100.cu (Triton fallback).
   'B300-288GB': { BF16: 'native', FP8: 'native', INT8: 'sw',     INT4: 'sw', NVFP4: 'native', MXFP4: 'native', MXFP8: 'native' },
 };

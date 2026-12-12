@@ -54,12 +54,12 @@ const GPU_CONFIG = {
         "memory": "HBM3e",
         "name": "B100 192GB"
     },
-    "B200-192GB": {
-        "vram": 192,
+    "B200-180GB": {
+        "vram": 180,
         "architecture": "Blackwell",
         "sm": "sm_100",
         "memory": "HBM3e",
-        "name": "B200 192GB"
+        "name": "B200 180GB"
     },
     "B300-288GB": {
         "vram": 288,
@@ -108,7 +108,7 @@ const GPU_QUANT_COMPAT = {
         "MXFP4": "native",
         "MXFP8": "native"
     },
-    "B200-192GB": {
+    "B200-180GB": {
         "BF16": "native",
         "FP8": "native",
         "INT8": "sw",
