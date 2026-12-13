@@ -83,7 +83,7 @@ diverge, so **edit `shared/prec.mjs` and mirror the change into `app.js`**.
 4. Only these stay curated (the generator never overwrites them): `type`, and `vram`
    **only for mixed-precision** models (MXFP4/`FP4+FP8`/`AMD-FP8`, where the naive
    formula is wrong — e.g. gpt-oss).
-5. **Do not add benchmark scores.** They were removed on purpose: only 2/135 models
+5. **Do not add benchmark scores.** They were removed on purpose: only 2/137 models
    expose structured eval metrics on HF (`cardData.model-index`), and those aren't
    comparable across models. Hand-curated scores have no verifiable source, and this
    tool's whole contract is that every number traces to one. A test enforces this.
