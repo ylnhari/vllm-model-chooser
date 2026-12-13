@@ -3,7 +3,7 @@
 // (kv* fields). Curated fields (type) are preserved across syncs. Weight-only vram
 // is COMPUTED (totalParams x bytes-per-param) for pure precisions; mixed-precision
 // values (MXFP4/compound like gpt-oss, "FP4+FP8", "AMD-FP8") stay curated.
-// Last sync: 2026-12-12.
+// Last sync: 2026-12-13.
 //
 // SOURCES OF TRUTH (see README "Data Sources" / AGENTS.md):
 //   model specs (params, context, arch) ........ recipes.vllm.ai/<id>.json -> .model.*
@@ -264,4 +264,6 @@ const MODELS_DATA = [
     { id: 168, name: "MiniCPM5-15B-A2.5B", provider: "openbmb", params: "15B/2.5B", totalParams: 15, activeParams: 2.5, prec: "BF16", vram: 30, variants: [{prec: "INT4", vram: 8, note: "synced from vLLM recipe"}], type: "moe", contextLength: 524288, hf_url: "openbmb/MiniCPM5-15B-A2.5B", kvBytesPerToken: 28672, kvSource: "config" },
     { id: 169, name: "MiniCPM5-2B", provider: "openbmb", params: "2B", totalParams: 2, activeParams: 2, prec: "BF16", vram: 4, variants: [], type: "text", contextLength: 131072, hf_url: "openbmb/MiniCPM5-2B", kvBytesPerToken: 43008, kvSource: "config" },
     { id: 170, name: "Beam-1.0-501B-A23B", provider: "reflection", params: "501B/23B", totalParams: 501, activeParams: 23, prec: "NVFP4", vram: 251, variants: [{prec: "FP8", vram: 501, note: "synced from vLLM recipe"}, {prec: "BF16", vram: 1002, note: "synced from vLLM recipe"}], type: "moe", contextLength: 1048576, hf_url: "reflection/Beam-1.0-501B-A23B", kvBytesPerToken: 36864, kvSlidingBytesPerToken: 176128, kvWindow: 512, kvSource: "config" },
+    { id: 171, name: "Ergo", provider: "Amazon-FMR", params: "1.1T/55B", totalParams: 1100, activeParams: 55, prec: "MXFP4", vram: 626, variants: [{prec: "MXFP8", vram: 1100, note: "synced from vLLM recipe"}], type: "moe", contextLength: 1048576, hf_url: "Amazon-FMR/Ergo", kvBytesPerToken: 65536, kvSlidingBytesPerToken: 196608, kvWindow: 512, kvSource: "config" },
+    { id: 172, name: "DeepSeek-V4.1-Flash-1017", provider: "deepseek-ai", params: "552B/16B", totalParams: 552, activeParams: 16, prec: "FP8", vram: 552, variants: [], type: "vision", contextLength: 1048576, hf_url: "deepseek-ai/DeepSeek-V4.1-Flash-1017", kvBytesPerToken: 2880, kvSlidingBytesPerToken: 46080, kvWindow: 128, kvSource: "config" },
 ];

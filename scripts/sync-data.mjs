@@ -322,6 +322,14 @@ function classifyLayers(c) {
     if (full > 0) return { full, sliding: 0 };
   }
 
+  // Amazon Ergo: every Nth layer is global (full attention), the rest attend locally over
+  // `local_attention_window` tokens (config.json: global_attention_every_n_layers: 4,
+  // local_attention_window: 512).
+  if (c.local_attention_window > 0 && c.global_attention_every_n_layers > 1) {
+    const full = Math.floor(layers / c.global_attention_every_n_layers);
+    return { full, sliding: layers - full };
+  }
+
   // A declared `sliding_window` only caps the cache if it is actually IN EFFECT:
   //  - Qwen2/Qwen2.5 declare it but gate it behind `use_sliding_window: false` — the window
   //    is disabled and the model is plain full attention. Honouring it capped Qwen2.5-VL-7B
@@ -360,7 +368,7 @@ function kvBytesPerTokenFromConfig(rawCfg) {
   // full-attention geometry when they don't.
   const slidingPerLayer = (split.swaGeom ? gqaBytes(c, true) : null) ?? fullPerLayer;
 
-  const window = c.sliding_window || c.sliding_window_size || 0;
+  const window = c.sliding_window || c.sliding_window_size || c.local_attention_window || 0;
   // Sliding layers with no window to cap them are unbounded — count them as full
   // attention rather than silently under-counting.
   if (split.sliding > 0 && !window) {

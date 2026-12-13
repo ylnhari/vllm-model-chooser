@@ -468,7 +468,7 @@ test('data: every model has required, well-typed fields', () => {
   }
 });
 
-// Benchmarks were REMOVED, not merely hidden: only 2 of 135 models expose structured
+// Benchmarks were REMOVED, not merely hidden: only 2 of 137 models expose structured
 // eval metrics on HuggingFace, so the old hand-curated MMLU/HumanEval numbers had no
 // verifiable source. Unsourced scores rendered as confident bars (and sortable!) are
 // worse than none — this guards against them creeping back in.
@@ -543,7 +543,7 @@ test('modelFitsGPU: 240 GB weight-only model with KV off fits on 1x B300 at util
 
 test('data: every Dec 2026 seasonal model (ids 151-170) has kvSource and non-trivial KV at its advertised context', () => {
   app.setKVDtype('fp16');
-  const added = MODELS_DATA.filter(m => m.id >= 151);
+  const added = MODELS_DATA.filter(m => m.id >= 151 && m.id <= 170);
   assert.equal(added.length, 20, `expected 20 seasonal models, got ${added.length}`);
   for (const m of added) {
     assert.ok(['config', 'mirror', 'estimate'].includes(m.kvSource), `${m.name} kvSource missing/invalid: ${m.kvSource}`);
@@ -551,6 +551,23 @@ test('data: every Dec 2026 seasonal model (ids 151-170) has kvSource and non-tri
     const kvGB = estKVCacheGB(m, m.contextLength);
     assert.ok(kvGB >= 1.0, `${m.name} KV @ ${m.contextLength} = ${kvGB.toFixed(3)} GB is implausibly small`);
   }
+});
+
+test('data: Dec 2026 additions Ergo (171) and DeepSeek-V4.1-Flash-1017 (172) carry config KV and a real cache at their context', () => {
+  app.setKVDtype('fp16');
+  const added = MODELS_DATA.filter(m => m.id === 171 || m.id === 172);
+  assert.equal(added.length, 2);
+  for (const m of added) {
+    assert.equal(m.kvSource, 'config', `${m.name} kvSource`);
+    assert.equal(m.contextLength, 1048576, `${m.name} context`);
+    assert.ok(estKVCacheGB(m, m.contextLength) >= 1.0, `${m.name} KV implausibly small`);
+  }
+  // Ergo: 64 layers, every 4th global -> 16 full + 48 local layers, 8 KV heads x 128 dims, window 512
+  const ergo = MODELS_DATA.find(m => m.id === 171);
+  assert.equal(ergo.kvBytesPerToken, 16 * 2 * 8 * 128 * 2);
+  assert.equal(ergo.kvSlidingBytesPerToken, 48 * 2 * 8 * 128 * 2);
+  assert.equal(ergo.kvWindow, 512);
+  assert.equal(ergo.vram, 626, 'Ergo MXFP4 vram = checkpoint size');
 });
 
 test('precSupportLevel & isPrecCompatible: INT8 is sw on all Blackwell (B100/B200/B300), native on L4/A100/H100/H200, and still passes quant gate', () => {
