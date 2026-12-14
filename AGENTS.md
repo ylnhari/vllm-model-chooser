@@ -1,5 +1,7 @@
 # Development Guide - vLLM Model Chooser
 
+**Agent work split:** Codex CLI and Antigravity do the building, split by task complexity; Claude plans and reviews; any subagent or session starts on Sonnet and moves to Opus only for a complex task.
+
 This file contains technical documentation for maintaining and extending the vLLM Model Chooser application.
 
 ## Application Overview
