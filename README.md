@@ -1,3 +1,5 @@
+> **Moved** to https://ylnhari.github.io/learn/ (repository `ylnhari/learn`). Pages here redirect.
+
 # vLLM Model Chooser
 
 [![Live Demo](https://img.shields.io/badge/demo-live-brightgreen?style=flat-square)](https://ylnhari.github.io/vllm-model-chooser)
